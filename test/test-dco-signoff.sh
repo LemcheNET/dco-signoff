@@ -111,6 +111,18 @@ mkdir -p "$work/empty"
 DCO_CLONE_DIR="$work/empty" run "$work/elsewhere" yes 7 Example/example-docs
 if [[ $status != 0 ]] && grep -q 'is not a clone with an origin remote' <<<"$out"; then ok "refuses a directory that is not a clone"; else nok "non-clone refused" "status $status: $out"; fi
 
+# 7b. A missing clone says whether the owner or the repository was not found.
+# (a different owner, not a different letter case: macOS file systems ignore case)
+run "$work/elsewhere" yes 7 Nobody/example-docs
+if [[ $status != 0 ]] && grep -q 'owner Nobody not found: no folder .*/projects/Nobody (check spelling and letter case)' <<<"$out"
+then ok "a missing owner folder is named"; else nok "owner not found" "status $status: $out"; fi
+run "$work/elsewhere" yes 7 Example/example-nope
+if [[ $status != 0 ]] && grep -q 'repository example-nope not found: no folder .*/projects/Example/example-nope' <<<"$out"
+then ok "a missing repository folder is named"; else nok "repository not found" "status $status: $out"; fi
+DCO_CLONE_DIR="$work/nope" run "$work/elsewhere" yes 7 Example/example-docs
+if [[ $status != 0 ]] && grep -q 'clone not found: DCO_CLONE_DIR is .*/nope, which does not exist' <<<"$out"
+then ok "a missing DCO_CLONE_DIR is named"; else nok "DCO_CLONE_DIR not found" "status $status: $out"; fi
+
 # 8. Bad usage, and no repository outside a clone.
 run "$work/elsewhere" yes abc
 if [[ $status != 0 ]] && grep -q 'usage:' <<<"$out"; then ok "a non-numeric PR is a usage error"; else nok "usage error" "status $status: $out"; fi
@@ -173,7 +185,7 @@ run "$work/elsewhere" yes 7 example-docs
 if [[ $status == 0 ]] && grep -q 'gh pr view 7 --repo github.com/Example/example-docs' "$work/calls"
 then ok "dco.org gives a bare repo name its owner"; else nok "dco.org" "status $status: $out"; fi
 DCO_ORG=Other run "$work/elsewhere" yes 7 example-docs
-if [[ $status != 0 ]] && grep -q 'not a clone with an origin remote' <<<"$out" && grep -q 'Other/example-docs' <<<"$out"
+if [[ $status != 0 ]] && grep -q 'owner Other not found' <<<"$out" && grep -q 'Other/example-docs' <<<"$out"
 then ok "DCO_ORG overrides dco.org for one run"; else nok "DCO_ORG over dco.org" "status $status: $out"; fi
 git config --global --unset dco.org
 mkdir -p "$work/src/Example"; ln -s "$work/clone-app" "$work/src/Example/example-app"

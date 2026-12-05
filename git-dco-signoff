@@ -94,6 +94,13 @@ resolve() {
 # The clone must be a clone of this repository (its origin names $slug) and sign its commits.
 # Sets origin and host, or sets err and returns 1.
 check_clone() {
+  local hint="set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"
+  if [[ ! -d "$CLONE_DIR" ]]; then
+    if [[ -n "${DCO_CLONE_DIR:-}" ]]; then err="clone not found: DCO_CLONE_DIR is $CLONE_DIR, which does not exist"
+    elif [[ ! -d "${CLONE_DIR%/*}" ]]; then err="owner ${slug%%/*} not found: no folder ${CLONE_DIR%/*} (check spelling and letter case); $hint"
+    else err="repository ${slug#*/} not found: no folder $CLONE_DIR (check spelling and letter case); $hint"; fi
+    return 1
+  fi
   origin=$(git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null) \
     || { err="$CLONE_DIR is not a clone with an origin remote; set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"; return 1; }
   local have; have=$(slug_of_url "$origin")
