@@ -6,6 +6,7 @@
 #   make uninstall   remove the script, alias.dco and the [dco] section
 #   make test        the offline tests, then shellcheck
 #   make signoff PR=<n> [REPO=<owner>/<repo>]   sign off PR <n> (default: this repository)
+#   make deb         build dist/git-dco_<VERSION>_all.deb with nfpm (packaging/nfpm.yaml)
 #
 # There is no Ansible role: install copies the script and sets the alias itself.
 
@@ -15,11 +16,11 @@ BIN    := $(PREFIX)/git-dco-signoff
 # The alias keeps $HOME for git's shell to expand, unless PREFIX is somewhere else.
 ALIAS  := $(if $(filter $(HOME)/.local/bin,$(PREFIX)),$$HOME/.local/bin/git-dco-signoff,$(BIN))
 
-.PHONY: help install check uninstall test signoff
+.PHONY: help install check uninstall test signoff deb
 .DEFAULT_GOAL := help
 
 help:
-	@sed -n '3,8s/^#   //p' Makefile
+	@sed -n '3,9s/^#   //p' Makefile
 
 install:
 	install -D -m 0755 git-dco-signoff $(BIN)
@@ -46,3 +47,8 @@ test:
 signoff:
 	@test -n "$(PR)" || { echo "usage: make signoff PR=<number> [REPO=<owner>/<repo>]"; exit 1; }
 	@./git-dco-signoff $(PR) $(REPO)
+
+deb:
+	@command -v nfpm >/dev/null || { echo "nfpm not installed: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest"; exit 1; }
+	mkdir -p dist
+	VERSION=$$(cat VERSION) nfpm package --config packaging/nfpm.yaml --packager deb --target dist/
