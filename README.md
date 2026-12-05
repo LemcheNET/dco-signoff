@@ -1,6 +1,6 @@
-<img src="icons/dco-signoff.svg" alt="dco-signoff icon: a signed certificate with a green check" width="96" align="right">
+<img src="icons/git-dco.svg" alt="git-dco icon: a signed certificate with a green check" width="96" align="right">
 
-# dco-signoff
+# git-dco
 
 `git dco` adds your [Developer Certificate of Origin](https://developercertificate.org/) sign-off to the commits of a pull request that lack one, after you have reviewed them. It is for repositories where an agent or a bot opens the pull requests and a human certifies them before they are merged.
 
@@ -15,7 +15,7 @@ The repository also has `.github/workflows/dco.yml`, the `dco` check that fails 
 | `.github/workflows/test.yml` | Runs `make test` on every pull request |
 | `.github/workflows/codeql.yml` | CodeQL, which the `main` ruleset requires. CodeQL does not analyse shell, so it scans the workflows (language `actions`) |
 | `docs/review-sign-off-and-merge.md` | The whole routine: read the pull request, sign off, wait for the checks, merge |
-| `icons/dco-signoff.svg` | The icon, also used on <https://products.lemche.net> |
+| `icons/git-dco.svg` | The icon, also used on <https://products.lemche.net> |
 
 ## Install
 
