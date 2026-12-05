@@ -31,6 +31,111 @@ There is no Ansible role: `make install` copies the script and sets the alias it
 
 so git's shell expands `$HOME` per user. Because the script is named `git-dco-signoff`, `git dco-signoff` works too when `~/.local/bin` is on `PATH`. `PREFIX=/other/bin make install` installs elsewhere and puts that absolute path in the alias.
 
+## Set up commit signing
+
+`git dco` rebases the branch, which re-signs every commit with your key, so it refuses to run unless `commit.gpgsign` is `true` in the clone, and `--check` also wants `user.signingkey`. A repository that requires signed commits also rejects unsigned pushes. Do this once per machine.
+
+A sign-off and a signature are different things. The `Signed-off-by:` line is a declaration that you may submit the code (the DCO). The signature proves the commit came from you. `git dco` adds the first and keeps the second.
+
+These steps use one SSH key for github.com. It does two jobs: it logs you in when you push and pull, and it signs your commits. They work on Linux, macOS and in Git Bash on Windows.
+
+### 1. Create the key
+
+```sh
+ssh-keygen -t ed25519 -C "github.com" -f ~/.ssh/id_ed25519_github
+ssh-add ~/.ssh/id_ed25519_github
+```
+
+Set a passphrase. `ssh-add` loads the key into your SSH agent, so you are not asked for the passphrase on every commit.
+
+### 2. Configure SSH
+
+Add this to `~/.ssh/config`:
+
+```sshconfig
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519_github
+    IdentitiesOnly yes
+    AddKeysToAgent yes
+```
+
+`IdentitiesOnly yes` makes SSH offer only this key. Without it, SSH may offer another key from your agent first and log you in as the wrong account.
+
+### 3. Upload the key to GitHub
+
+The key has to be uploaded **twice**, once as an authentication key and once as a signing key. These are two separate entries: with only the first, pushing works but your commits show as **Unverified**; with only the second, pushing fails.
+
+With `gh` (which `git dco` needs anyway):
+
+```sh
+gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key
+gh ssh-key add ~/.ssh/id_ed25519_github.pub --type authentication --title "$(hostname)"
+gh ssh-key add ~/.ssh/id_ed25519_github.pub --type signing --title "$(hostname)"
+```
+
+Or in the browser: <https://github.com/settings/keys>, **New SSH key**, paste `~/.ssh/id_ed25519_github.pub`, once with **Key type: Authentication Key** and once with **Key type: Signing Key**.
+
+### 4. Configure git
+
+```sh
+git config --global user.name 'Your Name'
+git config --global user.email you@example.com
+git config --global user.signingkey ~/.ssh/id_ed25519_github.pub
+git config --global gpg.format ssh
+git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+git config --global commit.gpgsign true
+git config --global tag.gpgsign true
+git config --global url.git@github.com:.insteadOf https://github.com/
+```
+
+`user.email` must be one of the addresses under **Settings → Emails** on GitHub (the `…@users.noreply.github.com` address counts). If it is not, GitHub shows your commits as **Unverified**. The `url` rule makes git use SSH even when you clone from an HTTPS URL.
+
+Then add your own key to the signers git trusts when it checks signatures locally:
+
+```sh
+echo "$(git config --get user.email) namespaces=\"git\" $(cat ~/.ssh/id_ed25519_github.pub)" >> ~/.ssh/allowed_signers
+```
+
+**Only for some repositories.** To sign, or use a different name and email, only in the clones under one folder (for example `dco.projectsDir`), put the `user.*`, `gpg.*`, `commit.gpgsign` and `tag.gpgsign` settings in a separate file instead of `--global`, and include it by folder:
+
+```sh
+git config --file ~/.gitconfig-github user.signingkey ~/.ssh/id_ed25519_github.pub   # and the other settings above
+git config --global includeIf.gitdir:~/projects/.path ~/.gitconfig-github
+```
+
+Keep the trailing `/` in `gitdir:~/projects/`. Without it, the rule does not apply to the repositories under that folder.
+
+### 5. Check that it works
+
+```sh
+ssh -T git@github.com                       # Hi <your login>! You've successfully authenticated...
+
+# inside a clone
+git config --show-origin user.email
+git config --show-origin user.signingkey
+git commit --allow-empty -s -m "Test commit signing"
+git log --show-signature -1                 # Good "git" signature for you@example.com
+git reset --soft HEAD~1                     # drop the test commit, keep your files
+git dco --check                             # commit.gpgsign is true; user.signingkey set
+```
+
+After you push a signed commit, GitHub shows it as **Verified**.
+
+### Troubleshooting
+
+| Symptom | Likely cause |
+| :-- | :-- |
+| `Permission denied (publickey)` | Key not uploaded as an authentication key, or `IdentitiesOnly yes` missing and another key was offered |
+| Commit is signed but **Unverified** on GitHub | Key not uploaded as a signing key, or `user.email` is not an address on your GitHub account |
+| Commits are not signed, or use the wrong email | The clone is outside the `includeIf` folder, or the trailing `/` is missing in `gitdir:` |
+| `gpg.ssh.allowedSignersFile needs to be configured` | `gpg.ssh.allowedSignersFile` or the `~/.ssh/allowed_signers` file is missing |
+| `git dco` says commit signing is not enabled | `commit.gpgsign` is not `true` for that clone: `git config --show-origin commit.gpgsign` there |
+| Asked for the passphrase on every commit | The key is not in the agent: `ssh-add ~/.ssh/id_ed25519_github` |
+
+Use this key for GitHub only, and remove **both** entries under **Settings → SSH and GPG keys** when you retire the machine.
+
 ## Usage
 
 ```sh
