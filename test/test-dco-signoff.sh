@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015  # ok() always succeeds, so "test && ok || nok" never runs both
+# Tests for dco-signoff with a fake gh, local bare "origins" and an ephemeral SSH signing key.
+# Never calls GitHub and never touches your clones or your git config.
+#   bash test/test-dco-signoff.sh
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+script="$here/../dco-signoff"
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/home"
+pass=0; fail=0
+ok()  { pass=$((pass + 1)); echo "ok   $1"; }
+nok() { fail=$((fail + 1)); echo "FAIL $1"; local d="${2:-}"; echo "     ${d//$'\n'/$'\n'     }"; }
+
+# The caller's settings must not leak in; the test only ever sees its own clones.
+unset DCO_ORG DCO_CLONE_DIR
+export HOME="$work/home" GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com
+ssh-keygen -q -t ed25519 -N "" -f "$work/key" >/dev/null
+printf 'dev@example.com %s\n' "$(cut -d' ' -f1,2 "$work/key.pub")" >"$work/allowed"
+git config --global init.defaultBranch main
+git config --global gpg.format ssh
+git config --global user.signingkey "$work/key.pub"
+git config --global gpg.ssh.allowedSignersFile "$work/allowed"
+git config --global user.name Maintainer
+git config --global user.email dev@example.com
+
+# A fake gh: records its calls; the PR's branch is "feature", based on "main", from the same repository.
+cat >"$work/bin/gh" <<EOF2
+#!/usr/bin/env bash
+echo "gh \$*" >>"$work/calls"
+case "\$*" in
+  "auth status") ;;
+  "pr view "*) echo "feature main false" ;;
+  *) echo "unexpected gh \$*" >&2; exit 1 ;;
+esac
+EOF2
+chmod +x "$work/bin/gh"
+
+# make_repo <name> <origin-url>: a bare origin, a clone whose origin URL names owner/repo,
+# main with one signed-off commit, and "feature" with one commit that has no sign-off.
+make_repo() {
+  local name=$1 url=$2
+  git init -q --bare "$work/$name.git"
+  git clone -q "$work/$name.git" "$work/clone-$name" 2>/dev/null
+  (
+    cd "$work/clone-$name"
+    git config commit.gpgsign true
+    git commit -q --allow-empty -s -m base
+    git push -q origin main
+    git switch -q -c feature
+    git commit -q --allow-empty -m "unsigned work"
+    git push -q origin feature
+    git switch -q main
+    # Present the remote under its GitHub name, as a real clone has; fetch still goes to the bare repo.
+    git remote set-url origin "$url"
+    git config "url.$work/$name.git.insteadOf" "$url"
+  )
+}
+make_repo docs "git@github.com:Example/example-docs.git"
+make_repo app "https://github.com/Example/example-app.git"
+mkdir -p "$work/home/projects/Example" "$work/elsewhere"
+ln -s "$work/clone-docs" "$work/home/projects/Example/example-docs"
+
+run() { # run <dir> <stdin answer> <args...>: run the script in <dir>; the environment is the caller's
+  local dir=$1 answer=$2; shift 2
+  status=0; : >"$work/calls"
+  out="$(cd "$dir" && printf '%s\n' "$answer" | PATH="$work/bin:$PATH" bash "$script" "$@" 2>&1)" || status=$?
+}
+signed_off() { git -C "$work/$1.git" log -1 --format=%B feature | grep -q '^Signed-off-by: Dev <dev@example.com>$'; }
+
+# 1. owner/repo from outside any clone: the clone is found under ~/projects/<owner>/<repo>, and re-signed.
+run "$work/elsewhere" yes 7 Example/example-docs
+if [[ $status == 0 ]] && grep -q 'gh pr view 7 --repo Example/example-docs' "$work/calls" && signed_off docs \
+   && [[ "$(git -C "$work/docs.git" cat-file -p feature | grep -c '^gpgsig')" == 1 ]]
+then ok "owner/repo: finds the clone under ~/projects, signs off and re-signs"; else nok "owner/repo" "status $status: $out"; fi
+
+# 2. Already signed off: nothing to do.
+run "$work/elsewhere" yes 7 Example/example-docs
+if [[ $status == 0 ]] && grep -q 'every commit on Example/example-docs#7 is signed off' <<<"$out"
+then ok "exits quietly when everything is signed off"; else nok "already signed off" "status $status: $out"; fi
+
+# 3. No repository: the clone you stand in, and its origin. Declining changes nothing.
+run "$work/clone-app" no 3
+if [[ $status != 0 ]] && grep -q 'gh pr view 3 --repo Example/example-app' "$work/calls" && grep -q 'not certified; nothing changed' <<<"$out" \
+   && ! signed_off app
+then ok "no repository: uses the current clone; declining changes nothing"; else nok "current clone" "status $status: $out"; fi
+
+# 4. A bare repo name takes its owner from the current clone's origin...
+run "$work/clone-app" yes 5 example-docs
+if [[ $status == 0 ]] && grep -q 'gh pr view 5 --repo Example/example-docs' "$work/calls"
+then ok "bare repo name: owner from the current clone"; else nok "bare name, owner from clone" "status $status: $out"; fi
+
+# 5. ...or from DCO_ORG; with neither, it is refused.
+DCO_ORG=Other run "$work/elsewhere" yes 5 example-docs
+if [[ $status != 0 ]] && grep -q 'set DCO_CLONE_DIR=<a clone of Other/example-docs>' <<<"$out"
+then ok "bare repo name: owner from DCO_ORG"; else nok "bare name, DCO_ORG" "status $status: $out"; fi
+run "$work/elsewhere" yes 5 example-docs
+if [[ $status != 0 ]] && grep -q 'no owner for example-docs' <<<"$out"
+then ok "bare repo name with no owner is refused"; else nok "bare name, no owner" "status $status: $out"; fi
+
+# 6. A clone of another repository is refused, whatever DCO_CLONE_DIR says.
+DCO_CLONE_DIR="$work/clone-app" run "$work/elsewhere" yes 7 Example/example-docs
+if [[ $status != 0 ]] && grep -q 'is a clone of Example/example-app, not of Example/example-docs' <<<"$out" \
+   && ! grep -q 'pr view' "$work/calls"
+then ok "refuses a clone of a different repository before asking GitHub anything"; else nok "wrong clone refused" "status $status: $out"; fi
+
+# 7. A directory that is not a clone is refused.
+mkdir -p "$work/empty"
+DCO_CLONE_DIR="$work/empty" run "$work/elsewhere" yes 7 Example/example-docs
+if [[ $status != 0 ]] && grep -q 'is not a clone with an origin remote' <<<"$out"; then ok "refuses a directory that is not a clone"; else nok "non-clone refused" "status $status: $out"; fi
+
+# 8. Bad usage, and no repository outside a clone.
+run "$work/elsewhere" yes abc
+if [[ $status != 0 ]] && grep -q 'usage:' <<<"$out"; then ok "a non-numeric PR is a usage error"; else nok "usage error" "status $status: $out"; fi
+run "$work/elsewhere" yes 7
+if [[ $status != 0 ]] && grep -q 'not in a clone with an origin remote' <<<"$out"; then ok "no repository outside a clone is refused"; else nok "no repo, no clone" "status $status: $out"; fi
+
+echo "$pass passed, $fail failed"
+[[ $fail -eq 0 ]]
