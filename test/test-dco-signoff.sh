@@ -13,7 +13,7 @@ ok()  { pass=$((pass + 1)); echo "ok   $1"; }
 nok() { fail=$((fail + 1)); echo "FAIL $1"; local d="${2:-}"; echo "     ${d//$'\n'/$'\n'     }"; }
 
 # The caller's settings must not leak in; the test only ever sees its own clones.
-unset DCO_ORG DCO_CLONE_DIR
+unset DCO_ORG DCO_CLONE_DIR DCO_HOST GH_HOST
 export HOME="$work/home" GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com
 ssh-keygen -q -t ed25519 -N "" -f "$work/key" >/dev/null
@@ -30,8 +30,8 @@ cat >"$work/bin/gh" <<EOF2
 #!/usr/bin/env bash
 echo "gh \$*" >>"$work/calls"
 case "\$*" in
-  "auth status") ;;
-  "pr view "*) echo "feature main false" ;;
+  "auth status --hostname "*) ;;
+  "pr view "*) echo "feature main false \${FAKE_PR_STATE:-OPEN}" ;;
   *) echo "unexpected gh \$*" >&2; exit 1 ;;
 esac
 EOF2
@@ -59,6 +59,7 @@ make_repo() {
 }
 make_repo docs "git@github.com:Example/example-docs.git"
 make_repo app "https://github.com/Example/example-app.git"
+make_repo ghe "dsvcorp@ghe.example.com:Corp/tool.git"
 mkdir -p "$work/home/projects/Example" "$work/elsewhere"
 ln -s "$work/clone-docs" "$work/home/projects/Example/example-docs"
 
@@ -71,7 +72,7 @@ signed_off() { git -C "$work/$1.git" log -1 --format=%B feature | grep -q '^Sign
 
 # 1. owner/repo from outside any clone: the clone is found under ~/projects/<owner>/<repo>, and re-signed.
 run "$work/elsewhere" yes 7 Example/example-docs
-if [[ $status == 0 ]] && grep -q 'gh pr view 7 --repo Example/example-docs' "$work/calls" && signed_off docs \
+if [[ $status == 0 ]] && grep -q 'gh pr view 7 --repo github.com/Example/example-docs' "$work/calls" && signed_off docs \
    && [[ "$(git -C "$work/docs.git" cat-file -p feature | grep -c '^gpgsig')" == 1 ]]
 then ok "owner/repo: finds the clone under ~/projects, signs off and re-signs"; else nok "owner/repo" "status $status: $out"; fi
 
@@ -82,13 +83,13 @@ then ok "exits quietly when everything is signed off"; else nok "already signed 
 
 # 3. No repository: the clone you stand in, and its origin. Declining changes nothing.
 run "$work/clone-app" no 3
-if [[ $status != 0 ]] && grep -q 'gh pr view 3 --repo Example/example-app' "$work/calls" && grep -q 'not certified; nothing changed' <<<"$out" \
+if [[ $status != 0 ]] && grep -q 'gh pr view 3 --repo github.com/Example/example-app' "$work/calls" && grep -q 'not certified; nothing changed' <<<"$out" \
    && ! signed_off app
 then ok "no repository: uses the current clone; declining changes nothing"; else nok "current clone" "status $status: $out"; fi
 
 # 4. A bare repo name takes its owner from the current clone's origin...
 run "$work/clone-app" yes 5 example-docs
-if [[ $status == 0 ]] && grep -q 'gh pr view 5 --repo Example/example-docs' "$work/calls"
+if [[ $status == 0 ]] && grep -q 'gh pr view 5 --repo github.com/Example/example-docs' "$work/calls"
 then ok "bare repo name: owner from the current clone"; else nok "bare name, owner from clone" "status $status: $out"; fi
 
 # 5. ...or from DCO_ORG; with neither, it is refused.
@@ -115,6 +116,35 @@ run "$work/elsewhere" yes abc
 if [[ $status != 0 ]] && grep -q 'usage:' <<<"$out"; then ok "a non-numeric PR is a usage error"; else nok "usage error" "status $status: $out"; fi
 run "$work/elsewhere" yes 7
 if [[ $status != 0 ]] && grep -q 'not in a clone with an origin remote' <<<"$out"; then ok "no repository outside a clone is refused"; else nok "no repo, no clone" "status $status: $out"; fi
+
+# 9. A pushed branch whose base moved on keeps its fork point: no newer base commits come along.
+( cd "$work/clone-app" && git commit -q --allow-empty -s -m "newer main" && git push -q origin main )
+fork=$(git -C "$work/app.git" rev-parse main^)
+run "$work/clone-app" yes 3
+if [[ $status == 0 ]] && signed_off app && [[ "$(git -C "$work/app.git" rev-parse feature^)" == "$fork" ]] \
+   && [[ -z "$(git -C "$work/clone-app" worktree list | sed 1d)" ]]
+then ok "rebases onto the fork point, not the base's tip; the worktree is gone"; else nok "fork point" "status $status: $out"; fi
+
+# 10. A GitHub Enterprise origin: gh is asked about that host only; DCO_HOST overrides it (ssh aliases).
+run "$work/clone-ghe" no 4
+if grep -q 'gh auth status --hostname ghe.example.com' "$work/calls" && grep -q 'gh pr view 4 --repo ghe.example.com/Corp/tool' "$work/calls"
+then ok "GHE origin: authenticates and queries that host"; else nok "GHE host" "status $status: $out"; fi
+DCO_HOST=ghe.other.example run "$work/clone-ghe" no 4
+if grep -q 'gh pr view 4 --repo ghe.other.example/Corp/tool' "$work/calls"
+then ok "DCO_HOST overrides the host"; else nok "DCO_HOST" "status $status: $out"; fi
+
+# 11. A pull request that is not open is refused.
+FAKE_PR_STATE=MERGED run "$work/clone-ghe" yes 4
+if [[ $status != 0 ]] && grep -q 'Corp/tool#4 is MERGED' <<<"$out"; then ok "refuses a pull request that is not open"; else nok "not open" "status $status: $out"; fi
+
+# 12. Merge commits on the branch are refused rather than flattened.
+(
+  cd "$work/clone-ghe" && git switch -q -c side main && git commit -q --allow-empty -m side \
+  && git fetch -q origin feature && git switch -q -c f2 origin/feature && git merge -q --no-edit side \
+  && git push -q origin f2:feature && git switch -q main
+)
+run "$work/clone-ghe" yes 4
+if [[ $status != 0 ]] && grep -q 'contains merge commits' <<<"$out"; then ok "refuses a branch with merge commits"; else nok "merge commits" "status $status: $out"; fi
 
 echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]
