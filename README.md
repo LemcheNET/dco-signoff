@@ -11,6 +11,7 @@ The repository also has `.github/workflows/dco.yml`, the `dco` check that fails 
 | `test/test-dco-signoff.sh` | Offline tests: a fake `gh`, local bare origins and a throwaway SSH signing key. They never call GitHub or touch your clones or git config |
 | `.github/workflows/dco.yml` | The `dco` check, for this repository and to copy into others |
 | `.github/workflows/test.yml` | Runs `make test` on every pull request |
+| `.github/workflows/codeql.yml` | CodeQL, which the `main` ruleset requires. CodeQL does not analyse shell, so it scans the workflows (language `actions`) |
 | `docs/review-sign-off-and-merge.md` | The whole routine: read the pull request, sign off, wait for the checks, merge |
 
 ## Install
