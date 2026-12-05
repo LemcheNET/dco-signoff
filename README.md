@@ -97,7 +97,7 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 ## Status
 
 - `make test`: 25 offline cases pass, including flattening merge commits and refusing a merge that resolved a conflict (the 15 from the first version, plus `dco.org`, `dco.projectsDir`, `dco.host`, the environment overriding config, `--check` passing and failing, `-h` and `git dco-signoff` found on `PATH`), and shellcheck is clean. 5 Dec 2026.
-- `make install`, `make check` and `make uninstall` were tested in a scratch `HOME` with a scratch global git config, for the default `PREFIX` and another one: the alias is set and removed, `[dco]` is removed, `git dco -h` runs through the alias from a subdirectory, and `make check` fails on a stale script, a missing `gh` login and unsigned clones. `git dco --check` passed against the real github.com login for this clone and for `Sovereign-AI-Workstation/git-ai`. 5 Dec 2026.
+- `make install`, `make check` and `make uninstall` were tested in a scratch `HOME` with a scratch global git config, for the default `PREFIX` and another one: the alias is set and removed, `[dco]` is removed, `git dco -h` runs through the alias from a subdirectory, and `make check` fails on a stale script, a missing `gh` login and unsigned clones. `git dco --check` passed against the real github.com login for this clone and for `LemcheNET/git-ai`. 5 Dec 2026.
 - **Not yet tested against a real pull request** as `git dco <n>` (the sign-off itself is covered by the offline tests only), and not against a GitHub Enterprise host.
 
 ## Changing this repository
