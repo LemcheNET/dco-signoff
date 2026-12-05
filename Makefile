@@ -1,4 +1,4 @@
-# dco-signoff — certify a reviewed pull request's commits with your DCO sign-off (`git dco`).
+# git-dco — certify a reviewed pull request's commits with your DCO sign-off (`git dco`).
 #
 #   make install     copy git-dco-signoff to $(PREFIX) and set alias.dco in your global git config
 #   make check       verify script and alias, then `git-dco-signoff --check`: gh logged in;

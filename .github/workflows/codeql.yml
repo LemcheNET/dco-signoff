@@ -1,6 +1,6 @@
 name: CodeQL
 
-# The main ruleset requires CodeQL code-scanning results. dco-signoff is a shell
+# The main ruleset requires CodeQL code-scanning results. git-dco is a shell
 # script, which CodeQL does not analyse, so this scans the repository's
 # GitHub Actions workflows (language "actions").
 on:
