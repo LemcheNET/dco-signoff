@@ -112,8 +112,9 @@ DCO_CLONE_DIR="$work/empty" run "$work/elsewhere" yes 7 Example/example-docs
 if [[ $status != 0 ]] && grep -q 'is not a clone with an origin remote' <<<"$out"; then ok "refuses a directory that is not a clone"; else nok "non-clone refused" "status $status: $out"; fi
 
 # 7b. A missing clone says whether the owner or the repository was not found.
-run "$work/elsewhere" yes 7 example/example-docs
-if [[ $status != 0 ]] && grep -q 'owner example not found: no folder .*/projects/example (names are case-sensitive)' <<<"$out"
+# (a different owner, not a different letter case: macOS file systems ignore case)
+run "$work/elsewhere" yes 7 Nobody/example-docs
+if [[ $status != 0 ]] && grep -q 'owner Nobody not found: no folder .*/projects/Nobody (check spelling and letter case)' <<<"$out"
 then ok "a missing owner folder is named"; else nok "owner not found" "status $status: $out"; fi
 run "$work/elsewhere" yes 7 Example/example-nope
 if [[ $status != 0 ]] && grep -q 'repository example-nope not found: no folder .*/projects/Example/example-nope' <<<"$out"

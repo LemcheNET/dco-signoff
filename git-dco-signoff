@@ -97,8 +97,8 @@ check_clone() {
   local hint="set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"
   if [[ ! -d "$CLONE_DIR" ]]; then
     if [[ -n "${DCO_CLONE_DIR:-}" ]]; then err="clone not found: DCO_CLONE_DIR is $CLONE_DIR, which does not exist"
-    elif [[ ! -d "${CLONE_DIR%/*}" ]]; then err="owner ${slug%%/*} not found: no folder ${CLONE_DIR%/*} (names are case-sensitive); $hint"
-    else err="repository ${slug#*/} not found: no folder $CLONE_DIR (names are case-sensitive); $hint"; fi
+    elif [[ ! -d "${CLONE_DIR%/*}" ]]; then err="owner ${slug%%/*} not found: no folder ${CLONE_DIR%/*} (check spelling and letter case); $hint"
+    else err="repository ${slug#*/} not found: no folder $CLONE_DIR (check spelling and letter case); $hint"; fi
     return 1
   fi
   origin=$(git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null) \
