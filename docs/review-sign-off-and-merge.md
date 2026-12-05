@@ -28,9 +28,9 @@ This routine is for a repository where an agent or a bot opens pull requests and
    dco-signoff <n> <owner>/<repo>      # from anywhere; the clone is ~/projects/<owner>/<repo>
    ```
 
-   The script lists every commit of the pull request that lacks a `Signed-off-by:` line and asks for an explicit `yes`. It then rebases the branch onto its base with `--signoff`, which re-signs the commits with your local key, and force-pushes with a lease. It works in a temporary worktree, so your clone is untouched.
+   The script lists every commit of the pull request that lacks a `Signed-off-by:` line and asks for an explicit `yes`. It then rebases the branch with `--signoff` onto the commit where it left its base, which re-signs the commits with your local key, and force-pushes with a lease. It works in a temporary worktree, so your clone is untouched.
 
-   Because it rebases, the branch on GitHub gets **new commit hashes** and may include newer commits of the base branch.
+   Because it rebases, the branch on GitHub gets **new commit hashes**, so reset or `git pull --rebase` any local copy. It does not take in newer commits of the base branch.
 
 5. Wait for the checks to run again, then look:
 

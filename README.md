@@ -16,19 +16,21 @@ dco-signoff 42 <owner>/<repo>                     # from anywhere: the clone is 
 
 ## What it does
 
-1. Finds the pull request's head and base branches with `gh pr view`.
+1. Finds the pull request's head and base branches with `gh pr view`, on the GitHub host of the clone's `origin` (github.com or GitHub Enterprise).
 2. Lists every commit on the branch without a `Signed-off-by:` line, with author and subject.
 3. Asks you to type `yes`. Any other answer changes nothing.
-4. In a temporary worktree, rebases the branch onto its base with `--signoff`. This re-signs the commits with your local key. It then force-pushes with a lease, so a push someone else made in the meantime is not overwritten.
+4. In a temporary worktree, rebases the branch with `--signoff` onto the commit where it left its base. This re-signs the commits with your local key. It then force-pushes with a lease, so a push someone else made in the meantime is not overwritten.
 
-Because it rebases, the branch gets **new commit hashes** and may pick up newer commits of the base branch.
+This works on branches that are already pushed. Because it rebases, the branch gets **new commit hashes**, so anyone with a local copy must reset it or `git pull --rebase`. It does not pick up newer commits of the base branch, so it cannot add conflicts.
 
 It refuses to run when:
 
 - the clone's `origin` is not the pull request's repository, so it can never rewrite the wrong repository;
 - `commit.gpgsign` is not `true` in the clone;
+- the pull request is not open;
 - the pull request comes from a fork (ask its author to sign off);
-- `gh` is missing or not authenticated.
+- the branch contains merge commits, which the rebase would flatten (rebase the branch first);
+- `gh` is missing or not authenticated to the clone's host.
 
 ## Which repository and which clone
 
@@ -37,6 +39,8 @@ It refuses to run when:
 | `dco-signoff 42` | the `origin` of the clone you are in | that clone |
 | `dco-signoff 42 owner/repo` | `owner/repo` | `$DCO_CLONE_DIR`, default `~/projects/owner/repo` |
 | `dco-signoff 42 repo` | `$DCO_ORG/repo`, or else the owner of the clone you are in | as above |
+
+The GitHub host is the one in the clone's `origin`. Only that host's `gh` login is checked, so a stale token for another host does not get in the way. When `origin` uses an ssh alias from `~/.ssh/config`, set `DCO_HOST` to the real host, for example `DCO_HOST=github.example.com`.
 
 ## Requiring sign-off in a repository
 
