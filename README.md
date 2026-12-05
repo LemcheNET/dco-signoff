@@ -20,6 +20,7 @@ The repository also has `.github/workflows/dco.yml`, the `dco` check that fails 
 | `.github/workflows/release.yml` | Builds and smoke-tests the `.deb` on pull requests; on `main` releases it and adds it to the apt repository |
 | `.github/workflows/dependency-review.yml`, `scorecard.yml` | Dependency review of pull requests, and OpenSSF Scorecard |
 | `SECURITY.md` | How to report a vulnerability, and how to verify a release |
+| `CONTRIBUTING.md` | How to change this repository: sign-off, signed commits, tests, checks |
 | `packaging/nfpm.yaml`, `VERSION` | The `.deb` package and its version |
 | `.github/workflows/codeql.yml` | CodeQL, which the `main` ruleset requires. CodeQL does not analyse shell, so it scans the workflows (language `actions`) |
 | `docs/review-sign-off-and-merge.md` | The whole routine: read the pull request, sign off, wait for the checks, merge |
@@ -237,7 +238,7 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 
 ## Changing this repository
 
-By pull request. Every commit is signed off (`git commit -s`), and `make test` must pass.
+By pull request, with signed and signed-off commits; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 To release, raise `VERSION` in a pull request. When it reaches `main`, the `Release` workflow tests, builds `git-dco_<VERSION>_all.deb` with nfpm, attests it, creates the release `v<VERSION>`, and asks `LemcheNET/lemchenet.github.io` to add it to the apt repository (the nightly rebuild there catches a failed request). `make deb` builds the same package locally (needs nfpm).
 
