@@ -29,10 +29,12 @@
 # For one run, DCO_ORG, DCO_PROJECTS_DIR and DCO_HOST override these, and DCO_CLONE_DIR names
 # the clone directly.
 set -euo pipefail
+# Runs on bash 3.2 (macOS /bin/bash): no ${x,,}, no mapfile, no "${empty[@]}" under set -u.
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'git-dco-signoff: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '2,/^set -euo/{/^set -euo/d;/SPDX/d;s/^# \{0,1\}//;p}' "$0"; }
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;/SPDX/d;s/^# \{0,1\}//;p;}' "$0"; }   # BSD sed: ';' before '}'
+lc() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
 usage_line="usage: git dco <pr-number> [<owner>/<repo> | <repo>]"
 
 # owner/repo named by a remote URL (git@github.com:o/r.git, https://github.com/o/r, ssh://...)
@@ -95,7 +97,7 @@ check_clone() {
   origin=$(git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null) \
     || { err="$CLONE_DIR is not a clone with an origin remote; set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"; return 1; }
   local have; have=$(slug_of_url "$origin")
-  [[ "${have,,}" == "${slug,,}" ]] || { err="$CLONE_DIR is a clone of $have, not of $slug; set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"; return 1; }
+  [[ "$(lc "$have")" == "$(lc "$slug")" ]] || { err="$CLONE_DIR is a clone of $have, not of $slug; set dco.projectsDir or DCO_CLONE_DIR=<a clone of $slug>"; return 1; }
   host=${host_set:-$(host_of_url "$origin")}
   [[ "$(git -C "$CLONE_DIR" config --get commit.gpgsign || true)" == "true" ]] || { err="commit signing is not enabled in $CLONE_DIR"; return 1; }
 }
@@ -148,7 +150,8 @@ git -C "$CLONE_DIR" fetch -q origin "$base" "$head"
 # Rebase onto where the branch left its base, not onto the base's tip: no newer base commits, no new conflicts.
 fork_point=$(git -C "$CLONE_DIR" merge-base "origin/$base" "origin/$head")
 # Merge commits cannot keep a sign-off through the rebase, so they are flattened away.
-mapfile -t merges < <(git -C "$CLONE_DIR" rev-list --merges "$fork_point..origin/$head")
+merges=()
+while IFS= read -r c; do merges+=("$c"); done < <(git -C "$CLONE_DIR" rev-list --merges "$fork_point..origin/$head")
 missing=()
 while IFS= read -r c; do
   git -C "$CLONE_DIR" log -1 --format=%B "$c" | grep -q '^Signed-off-by: ' || missing+=("$c")

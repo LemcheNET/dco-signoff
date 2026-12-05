@@ -23,7 +23,9 @@ help:
 	@sed -n '3,9s/^#   //p' Makefile
 
 install:
-	install -D -m 0755 git-dco-signoff $(BIN)
+	@# mkdir + install, not install -D: macOS's BSD install has no -D
+	mkdir -p $(PREFIX)
+	install -m 0755 git-dco-signoff $(BIN)
 	git config --global alias.dco '!"$(ALIAS)"'
 	@echo "installed: git dco (and git dco-signoff when $(PREFIX) is on PATH)"
 
