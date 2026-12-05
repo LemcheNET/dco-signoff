@@ -24,13 +24,13 @@ This routine is for a repository where an agent or a bot opens pull requests and
 4. Sign off:
 
    ```sh
-   dco-signoff <n>                     # in a clone of the repository
-   dco-signoff <n> <owner>/<repo>      # from anywhere; the clone is ~/projects/<owner>/<repo>
+   git dco <n>                         # in a clone of the repository
+   git dco <n> <owner>/<repo>          # from anywhere; the clone is <dco.projectsDir>/<owner>/<repo>
    ```
 
-   The script lists every commit of the pull request that lacks a `Signed-off-by:` line and asks for an explicit `yes`. It then rebases the branch onto its base with `--signoff`, which re-signs the commits with your local key, and force-pushes with a lease. It works in a temporary worktree, so your clone is untouched.
+   The script lists every commit of the pull request that lacks a `Signed-off-by:` line and asks for an explicit `yes`. It then rebases the branch with `--signoff` onto the commit where it left its base, which re-signs the commits with your local key, and force-pushes with a lease. It works in a temporary worktree, so your clone is untouched.
 
-   Because it rebases, the branch on GitHub gets **new commit hashes** and may include newer commits of the base branch.
+   Because it rebases, the branch on GitHub gets **new commit hashes**, so reset or `git pull --rebase` any local copy. It does not take in newer commits of the base branch.
 
 5. Wait for the checks to run again, then look:
 
@@ -42,7 +42,7 @@ This routine is for a repository where an agent or a bot opens pull requests and
 
 ## If the `dco` check fails
 
-Your sign-off is missing on one or more commits. Run `dco-signoff <n>` again. It lists the commits that lack it before it changes anything.
+Your sign-off is missing on one or more commits. Run `git dco <n>` again. It lists the commits that lack it before it changes anything.
 
 ## When your push is rejected
 
@@ -54,4 +54,4 @@ git rebase --onto origin/<branch> <the last commit of your old branch>
 git push origin <branch>
 ```
 
-Then run `dco-signoff <n>` again, because the new commit has no sign-off.
+Then run `git dco <n>` again, because the new commit has no sign-off.
