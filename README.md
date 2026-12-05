@@ -2,6 +2,10 @@
 
 # git-dco
 
+[![Release](https://github.com/LemcheNET/git-dco/actions/workflows/release.yml/badge.svg)](https://github.com/LemcheNET/git-dco/actions/workflows/release.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/LemcheNET/git-dco/badge)](https://scorecard.dev/viewer/?uri=github.com/LemcheNET/git-dco)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=LemcheNET_git-dco&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=LemcheNET_git-dco)
+
 `git dco` adds your [Developer Certificate of Origin](https://developercertificate.org/) sign-off to the commits of a pull request that lack one, after you have reviewed them. It is for repositories where an agent or a bot opens the pull requests and a human certifies them before they are merged.
 
 The repository also has `.github/workflows/dco.yml`, the `dco` check that fails a pull request with an unsigned commit.
@@ -14,6 +18,8 @@ The repository also has `.github/workflows/dco.yml`, the `dco` check that fails 
 | `.github/workflows/dco.yml` | The `dco` check, for this repository and to copy into others |
 | `.github/workflows/test.yml` | Runs `make test` on every pull request |
 | `.github/workflows/release.yml` | Builds and smoke-tests the `.deb` on pull requests; on `main` releases it and adds it to the apt repository |
+| `.github/workflows/dependency-review.yml`, `scorecard.yml` | Dependency review of pull requests, and OpenSSF Scorecard |
+| `SECURITY.md` | How to report a vulnerability, and how to verify a release |
 | `packaging/nfpm.yaml`, `VERSION` | The `.deb` package and its version |
 | `.github/workflows/codeql.yml` | CodeQL, which the `main` ruleset requires. CodeQL does not analyse shell, so it scans the workflows (language `actions`) |
 | `docs/review-sign-off-and-merge.md` | The whole routine: read the pull request, sign off, wait for the checks, merge |

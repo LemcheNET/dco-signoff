@@ -68,7 +68,7 @@ run() { # run <dir> <stdin answer> <args...>: run the script in <dir>; the envir
   status=0; : >"$work/calls"
   out="$(cd "$dir" && printf '%s\n' "$answer" | PATH="$work/bin:$PATH" bash "$script" "$@" 2>&1)" || status=$?
 }
-signed_off() { git -C "$work/$1.git" log -1 --format=%B feature | grep -q '^Signed-off-by: Dev <dev@example.com>$'; }
+signed_off() { local repo=$1; git -C "$work/$repo.git" log -1 --format=%B feature | grep -q '^Signed-off-by: Dev <dev@example.com>$'; }
 
 # 1. owner/repo from outside any clone: the clone is found under ~/projects/<owner>/<repo>, and re-signed.
 run "$work/elsewhere" yes 7 Example/example-docs
