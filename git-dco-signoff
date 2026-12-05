@@ -15,10 +15,12 @@
 # repository, so it can never rewrite the wrong one. The GitHub host (github.com or a GitHub
 # Enterprise host) is the one in the clone's origin.
 #
-# Lists every commit without Signed-off-by (author and subject), asks for an explicit "yes",
-# then rebases the branch onto the commit where it left its base, with --signoff (re-signing
-# with the local key), and force-pushes with lease. It works on branches already pushed, does
-# not pull in newer base commits, and works in a temporary worktree; the clone is untouched.
+# Fetches the pull request's branch, lists every commit without Signed-off-by (author and
+# subject), asks for an explicit "yes", then rebases the branch onto the commit where it left
+# its base, with --signoff (re-signing with the local key), and force-pushes with lease. Merge
+# commits on the branch are flattened: their commits are kept and signed, the merges dropped;
+# if that would change the branch's files, nothing is pushed. It does not pull in newer base
+# commits, and works in a temporary worktree; the clone is untouched.
 #
 # Config (git config --global ..., or in one clone without --global):
 #   dco.org          owner for a bare <repo> argument
@@ -145,16 +147,22 @@ read -r head base cross state < <(gh pr view "$pr" --repo "$host/$slug" --json h
 git -C "$CLONE_DIR" fetch -q origin "$base" "$head"
 # Rebase onto where the branch left its base, not onto the base's tip: no newer base commits, no new conflicts.
 fork_point=$(git -C "$CLONE_DIR" merge-base "origin/$base" "origin/$head")
-[[ -z "$(git -C "$CLONE_DIR" rev-list --merges "$fork_point..origin/$head")" ]] \
-  || die "$slug#$pr contains merge commits, which a sign-off rebase would flatten; rebase the branch first"
+# Merge commits cannot keep a sign-off through the rebase, so they are flattened away.
+mapfile -t merges < <(git -C "$CLONE_DIR" rev-list --merges "$fork_point..origin/$head")
 missing=()
 while IFS= read -r c; do
   git -C "$CLONE_DIR" log -1 --format=%B "$c" | grep -q '^Signed-off-by: ' || missing+=("$c")
-done < <(git -C "$CLONE_DIR" rev-list "$fork_point..origin/$head")
-if [[ ${#missing[@]} -eq 0 ]]; then log "every commit on $slug#$pr is signed off"; exit 0; fi
+done < <(git -C "$CLONE_DIR" rev-list --no-merges "$fork_point..origin/$head")
+if [[ ${#missing[@]} -eq 0 && ${#merges[@]} -eq 0 ]]; then log "every commit on $slug#$pr is signed off"; exit 0; fi
 
-log "commits on $slug#$pr ($head) without a sign-off:"
-for c in "${missing[@]}"; do git -C "$CLONE_DIR" log -1 --format='  %h  %an  %s' "$c"; done
+if [[ ${#missing[@]} -gt 0 ]]; then
+  log "commits on $slug#$pr ($head) without a sign-off:"
+  for c in "${missing[@]}"; do git -C "$CLONE_DIR" log -1 --format='  %h  %an  %s' "$c"; done
+fi
+if [[ ${#merges[@]} -gt 0 ]]; then
+  log "merge commits on $slug#$pr ($head) that will be flattened (their commits stay):"
+  for c in "${merges[@]}"; do git -C "$CLONE_DIR" log -1 --format='  %h  %an  %s' "$c"; done
+fi
 echo "Signing off certifies the DCO for these commits under your name (https://developercertificate.org/)."
 read -r -p "Have you reviewed them and do you certify them? Type yes: " answer
 [[ "$answer" == "yes" ]] || die "not certified; nothing changed"
@@ -162,7 +170,13 @@ read -r -p "Have you reviewed them and do you certify them? Type yes: " answer
 WT=$(mktemp -d "${TMPDIR:-/tmp}/dco-signoff.XXXXXX")
 trap 'git -C "$CLONE_DIR" worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$WT"' EXIT
 git -C "$CLONE_DIR" worktree add -q --detach "$WT" "origin/$head"
-git -C "$WT" rebase -q --signoff "$fork_point"
+git -C "$WT" rebase -q --signoff "$fork_point" >/dev/null 2>&1 || {
+  git -C "$WT" rebase --abort >/dev/null 2>&1 || true
+  die "flattening $slug#$pr hits a conflict that a merge commit resolved; nothing changed. Rebase the branch by hand first"
+}
+# Flattening must not change the files: the signed branch has exactly the tree of the old one.
+[[ "$(git -C "$WT" rev-parse 'HEAD^{tree}')" == "$(git -C "$CLONE_DIR" rev-parse "origin/$head^{tree}")" ]] \
+  || die "flattening the merge commits of $slug#$pr would change its files; nothing changed. Rebase the branch by hand first"
 git -C "$WT" push -q --force-with-lease="$head:origin/$head" origin "HEAD:refs/heads/$head"
 log "$slug#$pr: commits signed off and pushed with new hashes; CI reruns the dco check"
 log "a local copy of $head must now be reset or pulled with --rebase"

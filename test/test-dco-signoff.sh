@@ -137,14 +137,35 @@ then ok "DCO_HOST overrides the host"; else nok "DCO_HOST" "status $status: $out
 FAKE_PR_STATE=MERGED run "$work/clone-ghe" yes 4
 if [[ $status != 0 ]] && grep -q 'Corp/tool#4 is MERGED' <<<"$out"; then ok "refuses a pull request that is not open"; else nok "not open" "status $status: $out"; fi
 
-# 12. Merge commits on the branch are refused rather than flattened.
+# 12. Merge commits on the branch are flattened: their commits are kept and signed, the merges dropped.
 (
   cd "$work/clone-ghe" && git switch -q -c side main && git commit -q --allow-empty -m side \
   && git fetch -q origin feature && git switch -q -c f2 origin/feature && git merge -q --no-edit side \
   && git push -q origin f2:feature && git switch -q main
 )
+tree=$(git -C "$work/ghe.git" rev-parse 'feature^{tree}')
 run "$work/clone-ghe" yes 4
-if [[ $status != 0 ]] && grep -q 'contains merge commits' <<<"$out"; then ok "refuses a branch with merge commits"; else nok "merge commits" "status $status: $out"; fi
+if [[ $status == 0 ]] && grep -q 'will be flattened' <<<"$out" \
+   && [[ -z "$(git -C "$work/ghe.git" rev-list --merges main..feature)" ]] \
+   && [[ "$(git -C "$work/ghe.git" rev-list --count main..feature)" == 2 ]] \
+   && [[ "$(git -C "$work/ghe.git" log --format=%B main..feature | grep -c '^Signed-off-by:')" == 2 ]] \
+   && [[ "$(git -C "$work/ghe.git" rev-parse 'feature^{tree}')" == "$tree" ]]
+then ok "flattens merge commits, signs every commit, and keeps the files"; else nok "flatten merges" "status $status: $out"; fi
+
+# 12b. A merge that resolved a conflict cannot be flattened without changing files: nothing is pushed.
+make_repo clash "git@github.com:Example/clash.git"
+(
+  cd "$work/clone-clash" && git fetch -q origin feature && git switch -q -c f2 origin/feature \
+  && echo one >f && git add f && git commit -q -m "f one" \
+  && git switch -q -c side2 main && echo two >f && git add f && git commit -q -m "f two" \
+  && git switch -q f2 && { git merge -q --no-edit side2 >/dev/null 2>&1 || true; } \
+  && echo three >f && git add f && git commit -q --no-edit && git push -q origin f2:feature && git switch -q main
+)
+before=$(git -C "$work/clash.git" rev-parse feature)
+run "$work/clone-clash" yes 6
+if [[ $status != 0 ]] && grep -q 'nothing changed' <<<"$out" && [[ "$(git -C "$work/clash.git" rev-parse feature)" == "$before" ]] \
+   && [[ -z "$(git -C "$work/clone-clash" worktree list | sed 1d)" ]]
+then ok "refuses, and pushes nothing, when a merge resolved a conflict"; else nok "conflict merge" "status $status: $out"; fi
 
 # 13. Settings from git config: dco.org, dco.projectsDir and dco.host; the environment wins for one run.
 git config --global dco.org Example

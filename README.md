@@ -59,10 +59,12 @@ git config dco.host github.example.com      # in one clone whose origin is an ss
 
 ## What it does
 
-1. Finds the pull request's head and base branches with `gh pr view`, on the GitHub host of the clone's `origin` (github.com or GitHub Enterprise).
-2. Lists every commit on the branch without a `Signed-off-by:` line, with author and subject.
+1. Finds the pull request's head and base branches with `gh pr view`, on the GitHub host of the clone's `origin` (github.com or GitHub Enterprise), and fetches them.
+2. Lists every commit on the branch without a `Signed-off-by:` line, with author and subject, and every merge commit it will flatten.
 3. Asks you to type `yes`. Any other answer changes nothing.
 4. In a temporary worktree, rebases the branch with `--signoff` onto the commit where it left its base. This re-signs the commits with your local key. It then force-pushes with a lease, so a push someone else made in the meantime is not overwritten.
+
+**Merge commits are flattened.** A merge commit cannot keep a sign-off through the rebase, and the `dco` check counts merges too. So the commits a merge brought in stay on the branch and are signed, and the merge commits themselves are dropped. If dropping them would change the branch's files, which happens when a merge resolved a conflict, nothing is pushed and you rebase the branch by hand.
 
 This works on branches that are already pushed. Because it rebases, the branch gets **new commit hashes**, so anyone with a local copy must reset it or `git pull --rebase`. It does not pick up newer commits of the base branch, so it cannot add conflicts.
 
@@ -72,7 +74,7 @@ It refuses to run when:
 - `commit.gpgsign` is not `true` in the clone;
 - the pull request is not open;
 - the pull request comes from a fork (ask its author to sign off);
-- the branch contains merge commits, which the rebase would flatten (rebase the branch first);
+- flattening the branch's merge commits would change its files (a merge resolved a conflict);
 - `gh` is missing or not authenticated to the clone's host.
 
 ## Which repository and which clone
@@ -93,7 +95,7 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 
 ## Status
 
-- `make test`: 24 offline cases pass (the 15 earlier ones, plus `dco.org`, `dco.projectsDir`, `dco.host`, the environment overriding config, `--check` passing and failing, `-h` and `git dco-signoff` found on `PATH`), and shellcheck is clean. 5 Dec 2026.
+- `make test`: 25 offline cases pass, including flattening merge commits and refusing a merge that resolved a conflict (the 15 from the first version, plus `dco.org`, `dco.projectsDir`, `dco.host`, the environment overriding config, `--check` passing and failing, `-h` and `git dco-signoff` found on `PATH`), and shellcheck is clean. 5 Dec 2026.
 - `make install`, `make check` and `make uninstall` were tested in a scratch `HOME` with a scratch global git config, for the default `PREFIX` and another one: the alias is set and removed, `[dco]` is removed, `git dco -h` runs through the alias from a subdirectory, and `make check` fails on a stale script, a missing `gh` login and unsigned clones. `git dco --check` passed against the real github.com login for this clone and for `Sovereign-AI-Workstation/git-ai`. 5 Dec 2026.
 - **Not yet tested against a real pull request** as `git dco <n>` (the sign-off itself is covered by the offline tests only), and not against a GitHub Enterprise host.
 
