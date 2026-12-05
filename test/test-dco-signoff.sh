@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # ok() always succeeds, so "test && ok || nok" never runs both
-# Tests for dco-signoff with a fake gh, local bare "origins" and an ephemeral SSH signing key.
+# Tests for git-dco-signoff with a fake gh, local bare "origins" and an ephemeral SSH signing key.
 # Never calls GitHub and never touches your clones or your git config.
 #   bash test/test-dco-signoff.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-script="$here/../dco-signoff"
+script="$here/../git-dco-signoff"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/home"
 pass=0; fail=0
@@ -13,7 +13,7 @@ ok()  { pass=$((pass + 1)); echo "ok   $1"; }
 nok() { fail=$((fail + 1)); echo "FAIL $1"; local d="${2:-}"; echo "     ${d//$'\n'/$'\n'     }"; }
 
 # The caller's settings must not leak in; the test only ever sees its own clones.
-unset DCO_ORG DCO_CLONE_DIR DCO_HOST GH_HOST
+unset DCO_ORG DCO_CLONE_DIR DCO_HOST DCO_PROJECTS_DIR DCO_HOST GH_HOST
 export HOME="$work/home" GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.com GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.com
 ssh-keygen -q -t ed25519 -N "" -f "$work/key" >/dev/null
@@ -30,7 +30,7 @@ cat >"$work/bin/gh" <<EOF2
 #!/usr/bin/env bash
 echo "gh \$*" >>"$work/calls"
 case "\$*" in
-  "auth status --hostname "*) ;;
+  "auth status --hostname "*) [[ "\${FAKE_GH_AUTH:-}" != fail ]] ;;
   "pr view "*) echo "feature main false \${FAKE_PR_STATE:-OPEN}" ;;
   *) echo "unexpected gh \$*" >&2; exit 1 ;;
 esac
@@ -94,7 +94,7 @@ then ok "bare repo name: owner from the current clone"; else nok "bare name, own
 
 # 5. ...or from DCO_ORG; with neither, it is refused.
 DCO_ORG=Other run "$work/elsewhere" yes 5 example-docs
-if [[ $status != 0 ]] && grep -q 'set DCO_CLONE_DIR=<a clone of Other/example-docs>' <<<"$out"
+if [[ $status != 0 ]] && grep -q 'DCO_CLONE_DIR=<a clone of Other/example-docs>' <<<"$out"
 then ok "bare repo name: owner from DCO_ORG"; else nok "bare name, DCO_ORG" "status $status: $out"; fi
 run "$work/elsewhere" yes 5 example-docs
 if [[ $status != 0 ]] && grep -q 'no owner for example-docs' <<<"$out"
@@ -145,6 +145,51 @@ if [[ $status != 0 ]] && grep -q 'Corp/tool#4 is MERGED' <<<"$out"; then ok "ref
 )
 run "$work/clone-ghe" yes 4
 if [[ $status != 0 ]] && grep -q 'contains merge commits' <<<"$out"; then ok "refuses a branch with merge commits"; else nok "merge commits" "status $status: $out"; fi
+
+# 13. Settings from git config: dco.org, dco.projectsDir and dco.host; the environment wins for one run.
+git config --global dco.org Example
+run "$work/elsewhere" yes 7 example-docs
+if [[ $status == 0 ]] && grep -q 'gh pr view 7 --repo github.com/Example/example-docs' "$work/calls"
+then ok "dco.org gives a bare repo name its owner"; else nok "dco.org" "status $status: $out"; fi
+DCO_ORG=Other run "$work/elsewhere" yes 7 example-docs
+if [[ $status != 0 ]] && grep -q 'not a clone with an origin remote' <<<"$out" && grep -q 'Other/example-docs' <<<"$out"
+then ok "DCO_ORG overrides dco.org for one run"; else nok "DCO_ORG over dco.org" "status $status: $out"; fi
+git config --global --unset dco.org
+mkdir -p "$work/src/Example"; ln -s "$work/clone-app" "$work/src/Example/example-app"
+# shellcheck disable=SC2088  # the ~ is for the script to expand
+git config --global dco.projectsDir '~/../src'
+run "$work/elsewhere" no 3 Example/example-app
+if [[ $status == 0 ]] && grep -q 'gh pr view 3 --repo github.com/Example/example-app' "$work/calls" && grep -q 'Example/example-app#3 is signed off' <<<"$out"
+then ok "dco.projectsDir (with ~) is where clones are found"; else nok "dco.projectsDir" "status $status: $out"; fi
+git config --global --unset dco.projectsDir
+git -C "$work/clone-ghe" config dco.host ghe.alias.example
+run "$work/clone-ghe" no 4
+if grep -q 'gh pr view 4 --repo ghe.alias.example/Corp/tool' "$work/calls"
+then ok "dco.host in the clone's config overrides the origin's host"; else nok "dco.host" "status $status: $out"; fi
+git -C "$work/clone-ghe" config --unset dco.host
+
+# 14. --check: ready in a good clone; not ready (non-zero) when signing is off or gh is not logged in.
+run "$work/clone-app" "" --check
+if [[ $status == 0 ]] && grep -q '^repository       Example/example-app$' <<<"$out" && grep -q '^ok   gh authenticated to github.com$' <<<"$out" \
+   && grep -q '^ok   ready$' <<<"$out" && ! grep -q 'pr view' "$work/calls"
+then ok "--check passes in a good clone and asks GitHub nothing about pull requests"; else nok "--check ready" "status $status: $out"; fi
+git -C "$work/clone-app" config commit.gpgsign false
+run "$work/clone-app" "" --check
+if [[ $status != 0 ]] && grep -q '^FAIL commit signing is not enabled' <<<"$out" && grep -q '^not ready$' <<<"$out"
+then ok "--check fails when commit signing is off"; else nok "--check gpgsign" "status $status: $out"; fi
+git -C "$work/clone-app" config commit.gpgsign true
+FAKE_GH_AUTH=fail run "$work/elsewhere" "" --check
+if [[ $status != 0 ]] && grep -q '^FAIL gh is not authenticated to github.com' <<<"$out"
+then ok "--check outside a clone checks the gh login only, and fails without one"; else nok "--check gh" "status $status: $out"; fi
+
+# 15. -h prints the header without the SPDX line; git finds the script as `git dco-signoff`.
+run "$work/elsewhere" "" -h
+if [[ $status == 0 ]] && grep -q '^Usage: git dco <pr-number>' <<<"$out" && ! grep -q SPDX <<<"$out" && grep -q '^  dco.projectsDir' <<<"$out"
+then ok "-h prints the usage header, without SPDX"; else nok "-h" "status $status: $out"; fi
+cp "$script" "$work/bin/git-dco-signoff"
+status=0; out="$(cd "$work/clone-app" && PATH="$work/bin:$PATH" git dco-signoff --check 2>&1)" || status=$?
+if [[ $status == 0 ]] && grep -q '^ok   ready$' <<<"$out"
+then ok "git dco-signoff runs the script from PATH"; else nok "git subcommand" "status $status: $out"; fi
 
 echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]
