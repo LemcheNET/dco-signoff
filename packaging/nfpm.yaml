@@ -1,0 +1,49 @@
+# Builds the git-dco .deb with nfpm (https://nfpm.goreleaser.com):
+#   make deb    (or: VERSION=$(cat VERSION) nfpm package --config packaging/nfpm.yaml --packager deb --target dist/)
+# Run from the repository root. The version is in VERSION.
+#
+# The script goes to /usr/bin/git-dco-signoff, and /usr/bin/git-dco links to it, so `git dco`
+# works for every user without alias.dco. The [dco] settings stay per user in git config.
+name: git-dco
+arch: all
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: vcs
+priority: optional
+maintainer: LemcheNET <https://github.com/LemcheNET>
+description: |
+  Certify pull requests with your DCO sign-off (git dco).
+  `git dco` adds your Developer Certificate of Origin sign-off to the commits
+  of a pull request that lack one, after you have reviewed them, and re-signs
+  them with your key. It is for repositories where an agent or a bot opens the
+  pull requests and a human certifies them before they are merged. The
+  package also ships the `dco` GitHub workflow as an example.
+homepage: https://github.com/LemcheNET/git-dco
+license: MIT
+
+depends:
+  - git
+  - bash
+  - coreutils
+  - gh
+
+contents:
+  - src: ./git-dco-signoff
+    dst: /usr/bin/git-dco-signoff
+    file_info: {mode: 0755}
+  - src: /usr/bin/git-dco-signoff
+    dst: /usr/bin/git-dco
+    type: symlink
+  - src: ./README.md
+    dst: /usr/share/doc/git-dco/README.md
+    file_info: {mode: 0644}
+  - src: ./docs/review-sign-off-and-merge.md
+    dst: /usr/share/doc/git-dco/review-sign-off-and-merge.md
+    file_info: {mode: 0644}
+  - src: ./.github/workflows/dco.yml
+    dst: /usr/share/doc/git-dco/examples/dco.yml
+    file_info: {mode: 0644}
+  - src: ./LICENSE
+    dst: /usr/share/doc/git-dco/copyright
+    file_info: {mode: 0644}

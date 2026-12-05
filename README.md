@@ -13,11 +13,29 @@ The repository also has `.github/workflows/dco.yml`, the `dco` check that fails 
 | `test/test-dco-signoff.sh` | Offline tests: a fake `gh`, local bare origins and a throwaway SSH signing key. They never call GitHub or touch your clones or git config |
 | `.github/workflows/dco.yml` | The `dco` check, for this repository and to copy into others |
 | `.github/workflows/test.yml` | Runs `make test` on every pull request |
+| `.github/workflows/release.yml` | Builds and smoke-tests the `.deb` on pull requests; on `main` releases it and adds it to the apt repository |
+| `packaging/nfpm.yaml`, `VERSION` | The `.deb` package and its version |
 | `.github/workflows/codeql.yml` | CodeQL, which the `main` ruleset requires. CodeQL does not analyse shell, so it scans the workflows (language `actions`) |
 | `docs/review-sign-off-and-merge.md` | The whole routine: read the pull request, sign off, wait for the checks, merge |
 | `icons/git-dco.svg` | The icon, also used on <https://products.lemche.net> |
 
 ## Install
+
+### With apt
+
+`git-dco` is in the [LemcheNET apt repository](https://products.lemche.net/#apt) (Debian, Ubuntu, Kubuntu, KDE neon). Add the repository once, then install:
+
+```sh
+curl -fsSLo /tmp/lemchenet-archive-keyring.deb https://products.lemche.net/apt/lemchenet-archive-keyring.deb
+sudo apt install /tmp/lemchenet-archive-keyring.deb
+sudo apt update
+sudo apt install git-dco
+git dco --check
+```
+
+The package installs `/usr/bin/git-dco-signoff` and links `/usr/bin/git-dco` to it, so git runs it as `git dco` without an alias, for every user. It depends on `gh`; log in with `gh auth login` once. Your `[dco]` settings stay in your own git config. git prefers `/usr/bin/git-dco` to an `alias.dco`, so once the package is installed, `git dco` runs the packaged copy even where `make install` set the alias. To drop the old copy but keep your settings: `rm ~/.local/bin/git-dco-signoff && git config --global --unset alias.dco` (`make uninstall` would also remove the `[dco]` section). The package also ships the `dco` workflow as `/usr/share/doc/git-dco/examples/dco.yml`. The `.deb` is attached to each [release](https://github.com/LemcheNET/git-dco/releases) too.
+
+### From the checkout
 
 ```sh
 make install     # copies git-dco-signoff to ~/.local/bin, sets alias.dco in ~/.gitconfig
@@ -211,6 +229,8 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 ## Changing this repository
 
 By pull request. Every commit is signed off (`git commit -s`), and `make test` must pass.
+
+To release, raise `VERSION` in a pull request. When it reaches `main`, the `Release` workflow tests, builds `git-dco_<VERSION>_all.deb` with nfpm, attests it, creates the release `v<VERSION>`, and asks `LemcheNET/lemchenet.github.io` to add it to the apt repository (the nightly rebuild there catches a failed request). `make deb` builds the same package locally (needs nfpm).
 
 ## Licence
 
