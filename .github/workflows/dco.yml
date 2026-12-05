@@ -25,7 +25,7 @@ jobs:
           missing=0
           for c in $(git rev-list "$BASE..$HEAD"); do
             if ! git log -1 --format=%B "$c" | grep -q '^Signed-off-by: '; then
-              echo "::error::Commit $c ($(git log -1 --format=%an "$c")) is not signed off. Own commits: git commit -s. Commits by others or bots: a maintainer who reviewed them certifies them with dco-signoff <pr>."
+              echo "::error::Commit $c ($(git log -1 --format=%an "$c")) is not signed off. Own commits: git commit -s. Commits by others or bots: a maintainer who reviewed them certifies them with git dco <pr> (dco-signoff)."
               missing=1
             fi
           done

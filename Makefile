@@ -1,33 +1,48 @@
-# dco-signoff — certify a reviewed pull request's commits with your DCO sign-off.
+# dco-signoff — certify a reviewed pull request's commits with your DCO sign-off (`git dco`).
 #
-#   make                       this list
+#   make install     copy git-dco-signoff to $(PREFIX) and set alias.dco in your global git config
+#   make check       verify script and alias, then `git-dco-signoff --check`: gh logged in;
+#                    in a clone (REPO=<owner>/<repo> names one), its origin and commit signing
+#   make uninstall   remove the script, alias.dco and the [dco] section
+#   make test        the offline tests, then shellcheck
 #   make signoff PR=<n> [REPO=<owner>/<repo>]   sign off PR <n> (default: this repository)
-#   make test                  the offline tests, then shellcheck
-#   make install               link dco-signoff into $(PREFIX)
-#   make uninstall             remove that link
+#
+# There is no Ansible role: install copies the script and sets the alias itself.
 
 SHELL  := /bin/bash
 PREFIX ?= $(HOME)/.local/bin
-BIN    := $(PREFIX)/dco-signoff
+BIN    := $(PREFIX)/git-dco-signoff
+# The alias keeps $HOME for git's shell to expand, unless PREFIX is somewhere else.
+ALIAS  := $(if $(filter $(HOME)/.local/bin,$(PREFIX)),$$HOME/.local/bin/git-dco-signoff,$(BIN))
 
-.PHONY: help signoff test install uninstall
+.PHONY: help install check uninstall test signoff
 .DEFAULT_GOAL := help
 
 help:
-	@sed -n '3,7s/^#   //p' Makefile
-
-signoff:
-	@test -n "$(PR)" || { echo "usage: make signoff PR=<number> [REPO=<owner>/<repo>]"; exit 1; }
-	@./dco-signoff $(PR) $(REPO)
-
-test:
-	bash test/test-dco-signoff.sh
-	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x dco-signoff test/*.sh && echo "shellcheck clean"; \
-	 else echo "shellcheck not installed: sudo apt install shellcheck"; fi
+	@sed -n '3,8s/^#   //p' Makefile
 
 install:
-	@mkdir -p $(PREFIX)
-	ln -sfn $(CURDIR)/dco-signoff $(BIN)
+	install -D -m 0755 git-dco-signoff $(BIN)
+	git config --global alias.dco '!"$(ALIAS)"'
+	@echo "installed: git dco (and git dco-signoff when $(PREFIX) is on PATH)"
+
+check:
+	@ok=1; \
+	cmp -s git-dco-signoff $(BIN) && echo "ok   script installed and current" || { echo "FAIL $(BIN) missing or differs from src (make install)"; ok=0; }; \
+	[[ "$$(git config --global --get alias.dco)" == *git-dco-signoff* ]] && echo "ok   alias.dco" || { echo "FAIL alias.dco not set"; ok=0; }; \
+	[[ -x $(BIN) ]] && { $(BIN) --check $(REPO) 2>&1 || ok=0; }; \
+	(( ok ))
 
 uninstall:
 	rm -f $(BIN)
+	-git config --global --unset alias.dco
+	-git config --global --remove-section dco
+
+test:
+	bash test/test-dco-signoff.sh
+	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x git-dco-signoff test/*.sh && echo "shellcheck clean"; \
+	 else echo "shellcheck not installed: sudo apt install shellcheck"; fi
+
+signoff:
+	@test -n "$(PR)" || { echo "usage: make signoff PR=<number> [REPO=<owner>/<repo>]"; exit 1; }
+	@./git-dco-signoff $(PR) $(REPO)
