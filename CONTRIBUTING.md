@@ -36,7 +36,8 @@ What must stay true in git-dco:
 
 - **The refusals stay.** `git dco` refuses to run when the clone's `origin` is not the pull
   request's repository, when commit signing is off, when the pull request is closed or comes from
-  a fork, and when flattening merges would change files. A change may add refusals, never remove one.
+  a fork, and when the signed branch would have different files from the pull request's branch. A
+  change may add refusals, never remove one.
 - **Nothing is rewritten without a typed `yes`,** and the push is always `--force-with-lease`.
 - **Tests never call GitHub** or touch the user's clones or git config: they use the fake `gh`,
   local bare origins and a throwaway signing key in `test/`.
