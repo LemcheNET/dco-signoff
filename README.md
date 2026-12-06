@@ -196,11 +196,13 @@ git config dco.host github.example.com      # in one clone whose origin is an ss
 ## What it does
 
 1. Finds the pull request's head and base branches with `gh pr view`, on the GitHub host of the clone's `origin` (github.com or GitHub Enterprise), and fetches them.
-2. Lists every commit on the branch without a `Signed-off-by:` line, with author and subject, and every merge commit it will flatten.
+2. Lists every commit on the branch without a `Signed-off-by:` line, with author and subject, and every merge commit it will flatten, or says that the merges stay (see below).
 3. Asks you to type `yes`. Any other answer changes nothing.
 4. In a temporary worktree, rebases the branch with `--signoff` onto the commit where it left its base. This re-signs the commits with your local key. It then force-pushes with a lease, so a push someone else made in the meantime is not overwritten.
 
-**Merge commits are flattened.** A merge commit cannot keep a sign-off through the rebase, and the `dco` check counts merges too. So the commits a merge brought in stay on the branch and are signed, and the merge commits themselves are dropped. If dropping them would change the branch's files, which happens when a merge resolved a conflict, nothing is pushed and you rebase the branch by hand.
+**Merge commits are flattened when that keeps the files.** A merge commit cannot keep a sign-off through the rebase, and the `dco` check counts merges too. So by default the commits a merge brought in stay on the branch and are signed, and the merge commits themselves are dropped. Before it asks you anything, `git dco` tries this flattening once, unsigned and without pushing.
+
+**A merge that resolved a conflict stays, and is signed in place.** Flattening such a merge would hit the conflict again, or change the branch's files. This happens when a pull request was brought up to date with its base after another pull request merged first. Then `git dco` keeps the shape of the branch: every commit without a sign-off, the merge included, is recreated with the same files, the same parents and author, and your sign-off, and is signed with your key. Commits before the first one that changes keep their hashes, so a commit you had already signed and signed off stays exactly as it was.
 
 This works on branches that are already pushed. Because it rebases, the branch gets **new commit hashes**, so anyone with a local copy must reset it or `git pull --rebase`. It does not pick up newer commits of the base branch, so it cannot add conflicts.
 
@@ -210,7 +212,7 @@ It refuses to run when:
 - `commit.gpgsign` is not `true` in the clone;
 - the pull request is not open;
 - the pull request comes from a fork (ask its author to sign off);
-- flattening the branch's merge commits would change its files (a merge resolved a conflict);
+- the signed branch would have different files from the pull request's branch (this cannot happen by design; the check stays as a guard);
 - `gh` is missing or not authenticated to the clone's host.
 
 ## Which repository and which clone
@@ -231,7 +233,7 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 
 ## Status
 
-- `make test`: 25 offline cases pass, including flattening merge commits and refusing a merge that resolved a conflict (the 15 from the first version, plus `dco.org`, `dco.projectsDir`, `dco.host`, the environment overriding config, `--check` passing and failing, `-h` and `git dco-signoff` found on `PATH`), and shellcheck is clean. 5 Dec 2026.
+- `make test`: 29 offline cases pass and shellcheck is clean, 6 Dec 2026. They include flattening merge commits, signing in place when a merge resolved a conflict (the merge stays, every commit is signed off, the files do not change), and keeping a signed-off commit's hash when only the merge after it needs a sign-off (the base merged into the branch). The bash 3.2 run of the new cases is **untested** locally; CI runs them on macOS.
 - macOS: the tests pass under bash 3.2 (the official `bash:3.2` image, 5 Dec 2026). CI runs them on a macOS runner with `/bin/bash`, then `make install` and `make uninstall` in a scratch `HOME`.
 - `make install`, `make check` and `make uninstall` were tested in a scratch `HOME` with a scratch global git config, for the default `PREFIX` and another one: the alias is set and removed, `[dco]` is removed, `git dco -h` runs through the alias from a subdirectory, and `make check` fails on a stale script, a missing `gh` login and unsigned clones. `git dco --check` passed against the real github.com login for this clone and for `LemcheNET/git-ai`. 5 Dec 2026.
 - **Not yet tested against a real pull request** as `git dco <n>` (the sign-off itself is covered by the offline tests only), and not against a GitHub Enterprise host.

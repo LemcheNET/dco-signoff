@@ -18,9 +18,10 @@
 # Fetches the pull request's branch, lists every commit without Signed-off-by (author and
 # subject), asks for an explicit "yes", then rebases the branch onto the commit where it left
 # its base, with --signoff (re-signing with the local key), and force-pushes with lease. Merge
-# commits on the branch are flattened: their commits are kept and signed, the merges dropped;
-# if that would change the branch's files, nothing is pushed. It does not pull in newer base
-# commits, and works in a temporary worktree; the clone is untouched.
+# commits on the branch are flattened: their commits are kept and signed, the merges dropped.
+# When a merge resolved a conflict, so that flattening would change files, the merges stay and
+# each commit without a sign-off is signed in place, with the same files and parents. It does not
+# pull in newer base commits, and works in a temporary worktree; the clone is untouched.
 #
 # Config (git config --global ..., or in one clone without --global):
 #   dco.org          owner for a bare <repo> argument
@@ -156,37 +157,84 @@ read -r head base cross state < <(gh pr view "$pr" --repo "$host/$slug" --json h
 git -C "$CLONE_DIR" fetch -q origin "$base" "$head"
 # Rebase onto where the branch left its base, not onto the base's tip: no newer base commits, no new conflicts.
 fork_point=$(git -C "$CLONE_DIR" merge-base "origin/$base" "origin/$head")
-# Merge commits cannot keep a sign-off through the rebase, so they are flattened away.
+# Two ways to sign. Flatten (the default): rebase --signoff onto the fork point, which drops merge
+# commits and keeps their commits. A merge that resolved a conflict cannot be dropped without a
+# conflict or a change of files, so then sign in place instead: keep every commit and the shape of
+# the branch, and give each commit without a sign-off, merges included, a new commit with the same
+# tree and the sign-off. Commits before the first one that changes keep their hashes and signatures.
 merges=()
 while IFS= read -r c; do merges+=("$c"); done < <(git -C "$CLONE_DIR" rev-list --merges "$fork_point..origin/$head")
+needs_signoff() { ! git -C "$CLONE_DIR" log -1 --format=%B "$1" | grep -q '^Signed-off-by: '; }
+mode=flatten
+WT=$(mktemp -d "${TMPDIR:-/tmp}/dco-signoff.XXXXXX")
+trap 'git -C "$CLONE_DIR" worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$WT"' EXIT
+if [[ ${#merges[@]} -gt 0 ]]; then
+  # A trial flatten, unsigned and never pushed: does it go through and keep the files?
+  git -C "$CLONE_DIR" worktree add -q --detach "$WT" "origin/$head"
+  if git -C "$WT" -c commit.gpgsign=false rebase -q "$fork_point" >/dev/null 2>&1 \
+     && [[ "$(git -C "$WT" rev-parse 'HEAD^{tree}')" == "$(git -C "$CLONE_DIR" rev-parse "origin/$head^{tree}")" ]]; then :
+  else
+    git -C "$WT" rebase --abort >/dev/null 2>&1 || true
+    mode=in-place
+  fi
+  git -C "$CLONE_DIR" worktree remove --force "$WT" >/dev/null 2>&1 || true
+fi
 missing=()
+if [[ $mode == flatten ]]; then list=(--no-merges); else list=(); fi
 while IFS= read -r c; do
-  git -C "$CLONE_DIR" log -1 --format=%B "$c" | grep -q '^Signed-off-by: ' || missing+=("$c")
-done < <(git -C "$CLONE_DIR" rev-list --no-merges "$fork_point..origin/$head")
-if [[ ${#missing[@]} -eq 0 && ${#merges[@]} -eq 0 ]]; then log "every commit on $slug#$pr is signed off"; exit 0; fi
+  needs_signoff "$c" && missing+=("$c")
+done < <(git -C "$CLONE_DIR" rev-list ${list[@]+"${list[@]}"} "$fork_point..origin/$head")
+if [[ ${#missing[@]} -eq 0 && ( $mode == in-place || ${#merges[@]} -eq 0 ) ]]; then
+  log "every commit on $slug#$pr is signed off"; exit 0
+fi
 
 if [[ ${#missing[@]} -gt 0 ]]; then
   log "commits on $slug#$pr ($head) without a sign-off:"
   for c in "${missing[@]}"; do git -C "$CLONE_DIR" log -1 --format='  %h  %an  %s' "$c"; done
 fi
-if [[ ${#merges[@]} -gt 0 ]]; then
+if [[ $mode == flatten && ${#merges[@]} -gt 0 ]]; then
   log "merge commits on $slug#$pr ($head) that will be flattened (their commits stay):"
   for c in "${merges[@]}"; do git -C "$CLONE_DIR" log -1 --format='  %h  %an  %s' "$c"; done
+fi
+if [[ $mode == in-place ]]; then
+  log "a merge on $slug#$pr resolved a conflict, so the merges stay: each commit above gets your sign-off in place"
 fi
 echo "Signing off certifies the DCO for these commits under your name (https://developercertificate.org/)."
 read -r -p "Have you reviewed them and do you certify them? Type yes: " answer
 [[ "$answer" == "yes" ]] || die "not certified; nothing changed"
 
-WT=$(mktemp -d "${TMPDIR:-/tmp}/dco-signoff.XXXXXX")
-trap 'git -C "$CLONE_DIR" worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$WT"' EXIT
-git -C "$CLONE_DIR" worktree add -q --detach "$WT" "origin/$head"
-git -C "$WT" rebase -q --signoff "$fork_point" >/dev/null 2>&1 || {
-  git -C "$WT" rebase --abort >/dev/null 2>&1 || true
-  die "flattening $slug#$pr hits a conflict that a merge commit resolved; nothing changed. Rebase the branch by hand first"
-}
-# Flattening must not change the files: the signed branch has exactly the tree of the old one.
-[[ "$(git -C "$WT" rev-parse 'HEAD^{tree}')" == "$(git -C "$CLONE_DIR" rev-parse "origin/$head^{tree}")" ]] \
-  || die "flattening the merge commits of $slug#$pr would change its files; nothing changed. Rebase the branch by hand first"
-git -C "$WT" push -q --force-with-lease="$head:origin/$head" origin "HEAD:refs/heads/$head"
+if [[ $mode == flatten ]]; then
+  git -C "$CLONE_DIR" worktree add -q --detach "$WT" "origin/$head"
+  git -C "$WT" rebase -q --signoff "$fork_point" >/dev/null 2>&1 || {
+    git -C "$WT" rebase --abort >/dev/null 2>&1 || true
+    die "flattening $slug#$pr hits a conflict; nothing changed. Rebase the branch by hand first"
+  }
+  new_head=$(git -C "$WT" rev-parse HEAD)
+else
+  # Rewrite oldest first; map/<old> holds the new hash of each rewritten commit (bash 3.2: no hashes).
+  map=$(mktemp -d "${TMPDIR:-/tmp}/dco-map.XXXXXX"); mkdir -p "$WT"
+  trap 'rm -rf "$WT" "$map"' EXIT
+  ident=$(git -C "$CLONE_DIR" var GIT_COMMITTER_IDENT | sed 's/ [0-9]* [-+][0-9]*$//')
+  while read -r -a line; do
+    c=${line[0]}; parents=(); moved=0
+    for p in "${line[@]:1}"; do
+      if [[ -f "$map/$p" ]]; then parents+=(-p "$(cat "$map/$p")"); moved=1; else parents+=(-p "$p"); fi
+    done
+    if ((moved == 0)) && ! needs_signoff "$c"; then continue; fi
+    git -C "$CLONE_DIR" log -1 --format=%B "$c" >"$WT/msg"
+    if needs_signoff "$c"; then
+      git -C "$CLONE_DIR" interpret-trailers --in-place --trailer "Signed-off-by: $ident" "$WT/msg"
+    fi
+    { IFS= read -r an; IFS= read -r ae; IFS= read -r ad; } < <(git -C "$CLONE_DIR" log -1 --date=raw --format='%an%n%ae%n%ad' "$c")
+    GIT_AUTHOR_NAME=$an GIT_AUTHOR_EMAIL=$ae GIT_AUTHOR_DATE=$ad \
+      git -C "$CLONE_DIR" commit-tree -S "$c^{tree}" ${parents[@]+"${parents[@]}"} -F "$WT/msg" >"$map/$c"
+  done < <(git -C "$CLONE_DIR" rev-list --reverse --topo-order --parents "$fork_point..origin/$head")
+  old_head=$(git -C "$CLONE_DIR" rev-parse "origin/$head")
+  new_head=$old_head; [[ -f "$map/$old_head" ]] && new_head=$(cat "$map/$old_head")
+fi
+# The signed branch must have exactly the files of the old one.
+[[ "$(git -C "$CLONE_DIR" rev-parse "$new_head^{tree}")" == "$(git -C "$CLONE_DIR" rev-parse "origin/$head^{tree}")" ]] \
+  || die "signing $slug#$pr would change its files; nothing changed. Rebase the branch by hand first"
+git -C "$CLONE_DIR" push -q --force-with-lease="$head:origin/$head" origin "$new_head:refs/heads/$head"
 log "$slug#$pr: commits signed off and pushed with new hashes; CI reruns the dco check"
 log "a local copy of $head must now be reset or pulled with --rebase"

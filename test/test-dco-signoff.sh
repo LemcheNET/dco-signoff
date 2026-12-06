@@ -164,7 +164,8 @@ if [[ $status == 0 ]] && grep -q 'will be flattened' <<<"$out" \
    && [[ "$(git -C "$work/ghe.git" rev-parse 'feature^{tree}')" == "$tree" ]]
 then ok "flattens merge commits, signs every commit, and keeps the files"; else nok "flatten merges" "status $status: $out"; fi
 
-# 12b. A merge that resolved a conflict cannot be flattened without changing files: nothing is pushed.
+# 12b. A merge that resolved a conflict cannot be flattened without changing files: the commits are
+# signed in place instead. The merge stays, every commit gets a sign-off, and the files are unchanged.
 make_repo clash "git@github.com:Example/clash.git"
 (
   cd "$work/clone-clash" && git fetch -q origin feature && git switch -q -c f2 origin/feature \
@@ -173,11 +174,37 @@ make_repo clash "git@github.com:Example/clash.git"
   && git switch -q f2 && { git merge -q --no-edit side2 >/dev/null 2>&1 || true; } \
   && echo three >f && git add f && git commit -q --no-edit && git push -q origin f2:feature && git switch -q main
 )
-before=$(git -C "$work/clash.git" rev-parse feature)
+tree=$(git -C "$work/clash.git" rev-parse 'feature^{tree}')
 run "$work/clone-clash" yes 6
-if [[ $status != 0 ]] && grep -q 'nothing changed' <<<"$out" && [[ "$(git -C "$work/clash.git" rev-parse feature)" == "$before" ]] \
+if [[ $status == 0 ]] && grep -q 'merges stay' <<<"$out" \
+   && [[ "$(git -C "$work/clash.git" rev-list --merges main..feature | wc -l | tr -d ' ')" == 1 ]] \
+   && [[ "$(git -C "$work/clash.git" rev-list --count main..feature)" == 4 ]] \
+   && [[ -z "$(git -C "$work/clash.git" rev-list main..feature | while read -r c; do git -C "$work/clash.git" log -1 --format=%B "$c" | grep -q '^Signed-off-by: Dev <dev@example.com>$' || echo "$c"; done)" ]] \
+   && [[ "$(git -C "$work/clash.git" rev-parse 'feature^{tree}')" == "$tree" ]] \
+   && [[ "$(git -C "$work/clash.git" log -1 --format=%G? feature)" != N ]] \
    && [[ -z "$(git -C "$work/clone-clash" worktree list | sed 1d)" ]]
-then ok "refuses, and pushes nothing, when a merge resolved a conflict"; else nok "conflict merge" "status $status: $out"; fi
+then ok "signs in place, keeping the merge and the files, when a merge resolved a conflict"; else nok "conflict merge" "status $status: $out"; fi
+
+# 12c. In place, a signed-off commit before the merge keeps its hash (and its author's signature);
+# only the merge that lacks a sign-off is rewritten. The base was merged into the branch, as when
+# a pull request is brought up to date after another one merged first.
+make_repo late "git@github.com:Example/late.git"
+(
+  cd "$work/clone-late" && git fetch -q origin feature && git switch -q -c f2 origin/feature \
+  && echo mine >f && git add f && git commit -q --amend -s -m "own work" \
+  && git push -q -f origin f2:feature \
+  && git switch -q main && echo theirs >f && git add f && git commit -q -s -m "theirs" && git push -q origin main \
+  && git switch -q f2 && { git merge -q --no-edit main >/dev/null 2>&1 || true; } \
+  && echo both >f && git add f && git commit -q --no-edit && git push -q origin f2:feature && git switch -q main
+)
+own=$(git -C "$work/late.git" rev-parse feature^1)
+run "$work/clone-late" yes 8
+if [[ $status == 0 ]] && grep -q 'merges stay' <<<"$out" \
+   && [[ "$(git -C "$work/late.git" rev-parse feature^1)" == "$own" ]] \
+   && [[ "$(git -C "$work/late.git" rev-parse feature^2)" == "$(git -C "$work/late.git" rev-parse main)" ]] \
+   && git -C "$work/late.git" log -1 --format=%B feature | grep -q '^Signed-off-by: Dev <dev@example.com>$' \
+   && [[ "$(git -C "$work/late.git" show feature:f)" == both ]]
+then ok "in place, keeps signed-off commits as they are and signs only the merge"; else nok "base merged in" "status $status: $out"; fi
 
 # 13. Settings from git config: dco.org, dco.projectsDir and dco.host; the environment wins for one run.
 git config --global dco.org Example
