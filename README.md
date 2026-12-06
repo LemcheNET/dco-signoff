@@ -242,7 +242,7 @@ The GitHub host is the one in the clone's `origin`. Only that host's `gh` login 
 
 By pull request, with signed and signed-off commits; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-To release, raise `VERSION` in a pull request. When it reaches `main`, the `Release` workflow tests, builds `git-dco_<VERSION>_all.deb` with nfpm, attests it, creates the release `v<VERSION>`, and asks `LemcheNET/lemchenet.github.io` to add it to the apt repository (the nightly rebuild there catches a failed request). `make deb` builds the same package locally (needs nfpm).
+To release, raise `VERSION` in a pull request. When it reaches `main`, the `Release` workflow tests, builds `git-dco_<VERSION>_all.deb` with nfpm, attests it, creates the release `v<VERSION>`, and asks `LemcheNET/products.lemche.net` to add it to the apt repository (the nightly rebuild there catches a failed request). `make deb` builds the same package locally (needs nfpm).
 
 ## Licence
 
